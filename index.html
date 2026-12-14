@@ -33,6 +33,7 @@
   .item .t { flex:1; min-width:0; font-size:15px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
   .item button { min-height:44px; padding:8px 14px; }
   .tabs { display:flex; gap:8px; }
+  .tabs button { flex:1; padding:14px 6px; white-space:nowrap; }
   .tabs button.on { border-color:var(--accent); }
   .hint { font-size:14px; color:var(--muted); }
   /* Drive lock: covers everything, video is paused */
@@ -68,6 +69,7 @@
   <aside class="side">
     <div class="tabs">
       <button data-tab="queue" class="on">Queue</button>
+      <button data-tab="account">My lists</button>
       <button data-tab="search">Search</button>
       <button data-tab="settings">Settings</button>
     </div>
@@ -81,6 +83,16 @@
       <button id="clearBtn">Clear queue</button>
     </div>
 
+    <div data-panel="account" style="display:none;flex-direction:column;gap:12px;flex:1;min-height:0">
+      <div class="row">
+        <button id="signInBtn" class="primary" style="flex:1">Sign in with Google</button>
+        <button id="refreshBtn" style="display:none;flex:1">Refresh lists</button>
+        <button id="signOutBtn" style="display:none">Sign out</button>
+      </div>
+      <div class="hint" id="acctHint">Sign in to load your playlists and Liked videos. (YouTube doesn't let apps read Watch Later.)</div>
+      <div class="list" id="playlistList"></div>
+    </div>
+
     <div data-panel="search" style="display:none;flex-direction:column;gap:12px;flex:1;min-height:0">
       <div class="row">
         <input id="searchInput" placeholder="Search YouTube">
@@ -91,7 +103,10 @@
     </div>
 
     <div data-panel="settings" style="display:none;flex-direction:column;gap:12px">
-      <label class="hint" for="keyInput">YouTube Data API v3 key (needed for search only; stored on this device)</label>
+      <label class="hint" for="clientInput">Google OAuth client ID (for "My YouTube" sign-in)</label>
+      <input id="clientInput" placeholder="1234…apps.googleusercontent.com">
+      <button id="saveClientBtn">Save client ID</button>
+      <label class="hint" for="keyInput">YouTube Data API v3 key (for search when not signed in; stored on this device)</label>
       <input id="keyInput" placeholder="AIza…">
       <button id="saveKeyBtn">Save key</button>
       <label class="hint"><input type="checkbox" id="motionToggle" style="width:auto;min-height:0"> Auto-lock when the car is moving (uses location speed)</label>
@@ -116,6 +131,8 @@ const store = {
   set i(v) { localStorage.setItem('ct.index', v); },
   get key() { return localStorage.getItem('ct.key') || ''; },
   set key(v) { localStorage.setItem('ct.key', v); },
+  get clientId() { return localStorage.getItem('ct.client') || ''; },
+  set clientId(v) { localStorage.setItem('ct.client', v); },
   get motion() { return localStorage.getItem('ct.motion') === '1'; },
   set motion(v) { localStorage.setItem('ct.motion', v ? '1' : '0'); },
 };
@@ -231,19 +248,130 @@ $('#motionToggle').checked = store.motion;
 $('#motionToggle').onchange = e => { store.motion = e.target.checked; e.target.checked ? startMotion() : stopMotion(); };
 if (store.motion) startMotion();
 
-/* ---------- search (YouTube Data API v3) ---------- */
+/* ---------- YouTube Data API v3 (API key or signed-in token) ---------- */
+const SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+const REDIRECT = location.origin + location.pathname;
+let startTab = null;
+
+function token() {
+  try { const t = JSON.parse(localStorage.getItem('ct.token')); return t && t.exp > Date.now() + 60000 ? t.v : null; }
+  catch { return null; }
+}
+async function yt(path, params) {
+  const qs = new URLSearchParams(params), headers = {}, t = token();
+  if (t) headers.Authorization = 'Bearer ' + t;
+  else if (store.key) qs.set('key', store.key);
+  else throw new Error('Sign in on My YouTube, or add an API key in Settings.');
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/${path}?${qs}`, { headers });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && t) { localStorage.removeItem('ct.token'); renderAccount(); throw new Error('Sign-in expired. Please sign in again.'); }
+  if (!r.ok) throw new Error(d.error?.message || 'HTTP ' + r.status);
+  return d;
+}
+const decode = h => new DOMParser().parseFromString(h, 'text/html').body.textContent;
+
+/* ---------- Google sign-in (OAuth 2.0 redirect flow, read-only scope) ---------- */
+function signIn() {
+  if (!store.clientId) { $('#acctHint').textContent = 'Add your OAuth client ID in Settings first.'; return; }
+  const state = crypto.randomUUID();
+  sessionStorage.setItem('ct.state', state);
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: store.clientId, redirect_uri: REDIRECT, response_type: 'token',
+    scope: SCOPE, state, include_granted_scopes: 'true', prompt: 'select_account',
+  });
+}
+(function handleRedirect() {
+  if (!/access_token|error=/.test(location.hash)) return;
+  const p = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', REDIRECT);
+  const expected = sessionStorage.getItem('ct.state'); sessionStorage.removeItem('ct.state');
+  startTab = 'account';
+  if (p.get('error')) { $('#acctHint').textContent = 'Sign-in cancelled or failed: ' + p.get('error'); return; }
+  if (!expected || p.get('state') !== expected) { $('#acctHint').textContent = 'Sign-in check failed. Please try again.'; return; }
+  localStorage.setItem('ct.token', JSON.stringify({ v: p.get('access_token'), exp: Date.now() + (+p.get('expires_in') || 3600) * 1000 }));
+})();
+function signOut() {
+  const t = token();
+  localStorage.removeItem('ct.token');
+  if (t) fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t), { method: 'POST' }).catch(() => {});
+  $('#playlistList').innerHTML = '';
+  $('#acctHint').textContent = 'Signed out.';
+  renderAccount();
+}
+function renderAccount() {
+  const on = !!token();
+  $('#signInBtn').style.display = on ? 'none' : '';
+  $('#refreshBtn').style.display = on ? '' : 'none';
+  $('#signOutBtn').style.display = on ? '' : 'none';
+}
+
+async function loadPlaylists() {
+  const list = $('#playlistList'), hint = $('#acctHint');
+  hint.textContent = 'Loading your playlists…'; list.innerHTML = '';
+  try {
+    const ch = await yt('channels', { part: 'contentDetails', mine: 'true' });
+    const likes = ch.items?.[0]?.contentDetails?.relatedPlaylists?.likes;
+    const lists = [];
+    if (likes) lists.push({ id: likes, title: 'Liked videos', thumb: null, count: null });
+    let pageToken = '';
+    do {
+      const d = await yt('playlists', { part: 'snippet,contentDetails', mine: 'true', maxResults: '50', ...(pageToken && { pageToken }) });
+      d.items.forEach(p => lists.push({ id: p.id, title: p.snippet.title, thumb: p.snippet.thumbnails?.medium?.url, count: p.contentDetails.itemCount }));
+      pageToken = d.nextPageToken;
+    } while (pageToken && lists.length < 200);
+    hint.textContent = lists.length ? 'Pick a list. "Play" replaces the queue; "+ Add" appends to it.' : 'No playlists found on this account.';
+    lists.forEach(pl => {
+      const d = document.createElement('div'); d.className = 'item';
+      d.innerHTML = `<img alt=""><div class="t"></div><button>▶ Play</button><button>+ Add</button>`;
+      if (pl.thumb) d.querySelector('img').src = pl.thumb;
+      d.querySelector('.t').textContent = pl.title + (pl.count != null ? ` (${pl.count})` : '');
+      const [playB, addB] = d.querySelectorAll('button');
+      playB.onclick = () => importPlaylist(pl, true, playB);
+      addB.onclick = () => importPlaylist(pl, false, addB);
+      list.appendChild(d);
+    });
+  } catch (e) { hint.textContent = 'Could not load playlists: ' + e.message; }
+}
+async function playlistVideos(id) {
+  const out = []; let pageToken = '';
+  do {
+    const d = await yt('playlistItems', { part: 'snippet,status', playlistId: id, maxResults: '50', ...(pageToken && { pageToken }) });
+    for (const it of d.items) {
+      const vid = it.snippet.resourceId?.videoId, ps = it.status?.privacyStatus;
+      if (!vid || ps === 'private' || ps === 'privacyStatusUnspecified' || /^(Deleted|Private) video$/.test(it.snippet.title)) continue;
+      out.push({ id: vid, title: decode(it.snippet.title) });
+    }
+    pageToken = d.nextPageToken;
+  } while (pageToken && out.length < 500);
+  return out;
+}
+async function importPlaylist(pl, replace, btn) {
+  const label = btn.textContent; btn.textContent = 'Loading…'; btn.disabled = true;
+  try {
+    const vids = await playlistVideos(pl.id);
+    if (!vids.length) { $('#acctHint').textContent = `"${pl.title}" has no playable videos.`; return; }
+    if (replace) { queue = vids; idx = 0; } else queue.push(...vids);
+    save(); renderQueue();
+    if (replace || queue.length === vids.length) loadCurrent(replace);
+    $('#acctHint').textContent = `${replace ? 'Queued' : 'Added'} ${vids.length} videos from "${pl.title}".`;
+    if (replace) showTab('queue');
+  } catch (e) { $('#acctHint').textContent = 'Could not load that list: ' + e.message; }
+  finally { btn.textContent = label; btn.disabled = false; }
+}
+$('#signInBtn').onclick = signIn;
+$('#signOutBtn').onclick = signOut;
+$('#refreshBtn').onclick = loadPlaylists;
+
+/* ---------- search ---------- */
 async function search() {
   const q = $('#searchInput').value.trim(), list = $('#searchList'), hint = $('#searchHint');
   if (!q) return;
-  if (!store.key) { hint.textContent = 'Add an API key in Settings to search. You can still paste links in Queue.'; return; }
   hint.textContent = 'Searching…'; list.innerHTML = '';
   try {
-    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=20&q=${encodeURIComponent(q)}&key=${encodeURIComponent(store.key)}`;
-    const r = await fetch(url); const data = await r.json();
-    if (!r.ok) throw new Error(data.error?.message || r.status);
+    const data = await yt('search', { part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '20', q });
     hint.textContent = `${data.items.length} results`;
     data.items.forEach(it => {
-      const id = it.id.videoId, title = new DOMParser().parseFromString(it.snippet.title, 'text/html').body.textContent;
+      const id = it.id.videoId, title = decode(it.snippet.title);
       const d = document.createElement('div'); d.className = 'item';
       d.innerHTML = `<img alt=""><div class="t"></div><button>+ Add</button>`;
       d.querySelector('img').src = thumb(id);
@@ -266,12 +394,18 @@ $('#urlInput').onkeydown = e => e.key === 'Enter' && $('#addBtn').click();
 $('#clearBtn').onclick = () => { queue = []; idx = 0; save(); renderQueue(); if (ready) player.stopVideo(); };
 $('#keyInput').value = store.key;
 $('#saveKeyBtn').onclick = () => { store.key = $('#keyInput').value.trim(); $('#saveKeyBtn').textContent = 'Saved'; setTimeout(() => $('#saveKeyBtn').textContent = 'Save key', 1500); };
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('[data-panel]').forEach(p => p.style.display = p.dataset.panel === b.dataset.tab ? 'flex' : 'none');
-});
+$('#clientInput').value = store.clientId;
+$('#saveClientBtn').onclick = () => { store.clientId = $('#clientInput').value.trim(); $('#saveClientBtn').textContent = 'Saved'; setTimeout(() => $('#saveClientBtn').textContent = 'Save client ID', 1500); };
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  document.querySelectorAll('[data-panel]').forEach(p => p.style.display = p.dataset.panel === name ? 'flex' : 'none');
+  if (name === 'account' && token() && !$('#playlistList').children.length) loadPlaylists();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 renderQueue();
+renderAccount();
+if (startTab) showTab(startTab);
 </script>
 <script src="https://www.youtube.com/iframe_api"></script>
 </body>
