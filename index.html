@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarTube</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#1a1c22; --line:#2a2d36; --text:#f2f3f5; --muted:#9aa0ab; --accent:#e8eaed; --warn:#ffb020; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font:18px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  button,input { font:inherit; color:inherit; }
+  button { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 22px; cursor:pointer; min-height:56px; }
+  button:active { transform:scale(.98); }
+  button.primary { background:var(--accent); color:#111; border-color:var(--accent); font-weight:600; }
+  input { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px 18px; min-height:56px; width:100%; }
+  .app { display:grid; grid-template-columns: 1fr 420px; height:100vh; }
+  .main { display:flex; flex-direction:column; padding:20px; gap:16px; min-width:0; }
+  .side { border-left:1px solid var(--line); padding:20px; display:flex; flex-direction:column; gap:14px; overflow:hidden; }
+  header { display:flex; align-items:center; gap:14px; }
+  header h1 { font-size:24px; margin:0; flex:1; }
+  .status { font-size:15px; color:var(--muted); }
+  .playerWrap { position:relative; flex:1; background:#000; border-radius:18px; overflow:hidden; min-height:200px; }
+  #player, .playerWrap iframe { position:absolute; inset:0; width:100%; height:100%; }
+  .empty { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted); text-align:center; padding:20px; }
+  .controls { display:flex; gap:12px; align-items:center; }
+  .controls .title { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); }
+  .row { display:flex; gap:10px; }
+  .list { overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; }
+  .item { display:flex; gap:10px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:8px; }
+  .item.current { border-color:var(--accent); }
+  .item img { width:96px; height:54px; object-fit:cover; border-radius:8px; flex:none; background:#000; }
+  .item .t { flex:1; min-width:0; font-size:15px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .item button { min-height:44px; padding:8px 14px; }
+  .tabs { display:flex; gap:8px; }
+  .tabs button.on { border-color:var(--accent); }
+  .hint { font-size:14px; color:var(--muted); }
+  /* Drive lock: covers everything, video is paused */
+  #driveLock { position:fixed; inset:0; background:var(--bg); display:none; flex-direction:column;
+    align-items:center; justify-content:center; gap:24px; text-align:center; padding:40px; z-index:10; }
+  body.driving #driveLock { display:flex; }
+  #driveLock h2 { font-size:40px; margin:0; }
+  #driveLock p { color:var(--muted); max-width:640px; margin:0; }
+  #driveLock .badge { color:var(--warn); font-weight:600; letter-spacing:.05em; }
+  @media (max-width:900px) { .app { grid-template-columns:1fr; height:auto; } .side { border-left:0; } .playerWrap { min-height:56vw; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="main">
+    <header>
+      <h1>CarTube</h1>
+      <span class="status" id="motionStatus">Motion check: off</span>
+      <button id="driveBtn">Drive mode</button>
+    </header>
+    <div class="playerWrap">
+      <div id="player"></div>
+      <div class="empty" id="emptyMsg">Add a video from the panel to start.<br>Video plays only while parked.</div>
+    </div>
+    <div class="controls">
+      <button id="prevBtn" aria-label="Previous">⏮</button>
+      <button id="playBtn" class="primary" aria-label="Play or pause">▶ Play</button>
+      <button id="nextBtn" aria-label="Next">⏭</button>
+      <div class="title" id="nowTitle">Nothing playing</div>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="tabs">
+      <button data-tab="queue" class="on">Queue</button>
+      <button data-tab="search">Search</button>
+      <button data-tab="settings">Settings</button>
+    </div>
+
+    <div data-panel="queue" class="list-panel" style="display:flex;flex-direction:column;gap:12px;flex:1;min-height:0">
+      <div class="row">
+        <input id="urlInput" placeholder="Paste a YouTube link or video ID">
+        <button id="addBtn">Add</button>
+      </div>
+      <div class="list" id="queueList"></div>
+      <button id="clearBtn">Clear queue</button>
+    </div>
+
+    <div data-panel="search" style="display:none;flex-direction:column;gap:12px;flex:1;min-height:0">
+      <div class="row">
+        <input id="searchInput" placeholder="Search YouTube">
+        <button id="searchBtn">Go</button>
+      </div>
+      <div class="hint" id="searchHint"></div>
+      <div class="list" id="searchList"></div>
+    </div>
+
+    <div data-panel="settings" style="display:none;flex-direction:column;gap:12px">
+      <label class="hint" for="keyInput">YouTube Data API v3 key (needed for search only; stored on this device)</label>
+      <input id="keyInput" placeholder="AIza…">
+      <button id="saveKeyBtn">Save key</button>
+      <label class="hint"><input type="checkbox" id="motionToggle" style="width:auto;min-height:0"> Auto-lock when the car is moving (uses location speed)</label>
+      <p class="hint">Drive mode pauses and hides the video. With auto-lock on, the page locks itself above 8 km/h and can't be unlocked until you've been stopped for a few seconds.</p>
+    </div>
+  </aside>
+</div>
+
+<div id="driveLock">
+  <div class="badge">DRIVE MODE</div>
+  <h2>Video paused while driving</h2>
+  <p id="lockMsg">Your queue is saved. Pull over or park to keep watching.</p>
+  <button id="unlockBtn" class="primary">I'm parked: resume</button>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const store = {
+  get q() { try { return JSON.parse(localStorage.getItem('ct.queue')) || []; } catch { return []; } },
+  set q(v) { localStorage.setItem('ct.queue', JSON.stringify(v)); },
+  get i() { return +localStorage.getItem('ct.index') || 0; },
+  set i(v) { localStorage.setItem('ct.index', v); },
+  get key() { return localStorage.getItem('ct.key') || ''; },
+  set key(v) { localStorage.setItem('ct.key', v); },
+  get motion() { return localStorage.getItem('ct.motion') === '1'; },
+  set motion(v) { localStorage.setItem('ct.motion', v ? '1' : '0'); },
+};
+
+let queue = store.q, idx = Math.min(store.i, Math.max(queue.length - 1, 0));
+let player = null, ready = false, driving = false, moving = false, lastMovingAt = 0;
+
+/* ---------- parsing ---------- */
+function parseId(text) {
+  text = text.trim();
+  if (/^[\w-]{11}$/.test(text)) return text;
+  try {
+    const u = new URL(text);
+    if (u.hostname.endsWith('youtu.be')) return u.pathname.slice(1, 12);
+    if (u.searchParams.get('v')) return u.searchParams.get('v').slice(0, 11);
+    const m = u.pathname.match(/\/(embed|shorts|live)\/([\w-]{11})/);
+    if (m) return m[2];
+  } catch {}
+  return null;
+}
+const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+
+async function fetchTitle(id) {
+  try {
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`);
+    if (r.ok) return (await r.json()).title;
+  } catch {}
+  return id;
+}
+
+/* ---------- queue ---------- */
+function save() { store.q = queue; store.i = idx; }
+function renderQueue() {
+  const el = $('#queueList');
+  el.innerHTML = '';
+  if (!queue.length) { el.innerHTML = '<div class="hint">Queue is empty.</div>'; }
+  queue.forEach((v, n) => {
+    const d = document.createElement('div');
+    d.className = 'item' + (n === idx ? ' current' : '');
+    d.innerHTML = `<img alt=""><div class="t"></div><button aria-label="Play">▶</button><button aria-label="Remove">✕</button>`;
+    d.querySelector('img').src = thumb(v.id);
+    d.querySelector('.t').textContent = v.title;
+    const [playB, rmB] = d.querySelectorAll('button');
+    playB.onclick = () => playAt(n);
+    rmB.onclick = () => { queue.splice(n, 1); if (n < idx || idx >= queue.length) idx = Math.max(0, idx - 1); save(); renderQueue(); };
+    el.appendChild(d);
+  });
+  $('#emptyMsg').style.display = queue.length ? 'none' : 'grid';
+  $('#nowTitle').textContent = queue[idx]?.title || 'Nothing playing';
+}
+async function addVideo(id, title) {
+  queue.push({ id, title: title || await fetchTitle(id) });
+  save(); renderQueue();
+  if (queue.length === 1) loadCurrent(false);
+}
+function playAt(n) { if (!queue[n]) return; idx = n; save(); renderQueue(); loadCurrent(true); }
+
+/* ---------- player (official YouTube IFrame API) ---------- */
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('player', {
+    playerVars: { playsinline: 1, rel: 0, modestbranding: 1 },
+    events: {
+      onReady: () => { ready = true; loadCurrent(false); },
+      onStateChange: e => {
+        $('#playBtn').textContent = e.data === YT.PlayerState.PLAYING ? '⏸ Pause' : '▶ Play';
+        if (e.data === YT.PlayerState.PLAYING && driving) player.pauseVideo();
+        if (e.data === YT.PlayerState.ENDED && idx < queue.length - 1) playAt(idx + 1);
+      },
+    },
+  });
+};
+function loadCurrent(autoplay) {
+  if (!ready || !queue[idx]) return;
+  if (autoplay && !driving) player.loadVideoById(queue[idx].id);
+  else player.cueVideoById(queue[idx].id);
+}
+$('#playBtn').onclick = () => {
+  if (!ready || driving) return;
+  player.getPlayerState() === YT.PlayerState.PLAYING ? player.pauseVideo() : player.playVideo();
+};
+$('#nextBtn').onclick = () => playAt(Math.min(idx + 1, queue.length - 1));
+$('#prevBtn').onclick = () => playAt(Math.max(idx - 1, 0));
+
+/* ---------- drive mode ---------- */
+function setDriving(on) {
+  driving = on;
+  document.body.classList.toggle('driving', on);
+  if (on && ready) player.pauseVideo();
+}
+$('#driveBtn').onclick = () => setDriving(true);
+$('#unlockBtn').onclick = () => {
+  if (store.motion && (moving || Date.now() - lastMovingAt < 5000)) {
+    $('#lockMsg').textContent = 'Still moving. This unlocks once the car has been stopped for a few seconds.';
+    return;
+  }
+  $('#lockMsg').textContent = 'Your queue is saved. Pull over or park to keep watching.';
+  setDriving(false);
+};
+
+let watchId = null;
+function startMotion() {
+  if (!('geolocation' in navigator)) { $('#motionStatus').textContent = 'Motion check: unavailable'; return; }
+  watchId = navigator.geolocation.watchPosition(p => {
+    const kmh = (p.coords.speed ?? 0) * 3.6;
+    moving = kmh > 8;
+    if (moving) { lastMovingAt = Date.now(); setDriving(true); }
+    $('#motionStatus').textContent = `Motion check: ${moving ? 'moving' : 'stopped'} (${kmh.toFixed(0)} km/h)`;
+  }, () => { $('#motionStatus').textContent = 'Motion check: no location permission'; },
+  { enableHighAccuracy: true, maximumAge: 1000 });
+}
+function stopMotion() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; moving = false; $('#motionStatus').textContent = 'Motion check: off'; }
+$('#motionToggle').checked = store.motion;
+$('#motionToggle').onchange = e => { store.motion = e.target.checked; e.target.checked ? startMotion() : stopMotion(); };
+if (store.motion) startMotion();
+
+/* ---------- search (YouTube Data API v3) ---------- */
+async function search() {
+  const q = $('#searchInput').value.trim(), list = $('#searchList'), hint = $('#searchHint');
+  if (!q) return;
+  if (!store.key) { hint.textContent = 'Add an API key in Settings to search. You can still paste links in Queue.'; return; }
+  hint.textContent = 'Searching…'; list.innerHTML = '';
+  try {
+    const url = `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=20&q=${encodeURIComponent(q)}&key=${encodeURIComponent(store.key)}`;
+    const r = await fetch(url); const data = await r.json();
+    if (!r.ok) throw new Error(data.error?.message || r.status);
+    hint.textContent = `${data.items.length} results`;
+    data.items.forEach(it => {
+      const id = it.id.videoId, title = new DOMParser().parseFromString(it.snippet.title, 'text/html').body.textContent;
+      const d = document.createElement('div'); d.className = 'item';
+      d.innerHTML = `<img alt=""><div class="t"></div><button>+ Add</button>`;
+      d.querySelector('img').src = thumb(id);
+      d.querySelector('.t').textContent = title;
+      d.querySelector('button').onclick = e => { addVideo(id, title); e.target.textContent = 'Added'; e.target.disabled = true; };
+      list.appendChild(d);
+    });
+  } catch (e) { hint.textContent = 'Search failed: ' + e.message; }
+}
+$('#searchBtn').onclick = search;
+$('#searchInput').onkeydown = e => e.key === 'Enter' && search();
+
+/* ---------- misc UI ---------- */
+$('#addBtn').onclick = () => {
+  const id = parseId($('#urlInput').value);
+  if (!id) { $('#urlInput').value = ''; $('#urlInput').placeholder = 'Not a YouTube link, try again'; return; }
+  $('#urlInput').value = ''; addVideo(id);
+};
+$('#urlInput').onkeydown = e => e.key === 'Enter' && $('#addBtn').click();
+$('#clearBtn').onclick = () => { queue = []; idx = 0; save(); renderQueue(); if (ready) player.stopVideo(); };
+$('#keyInput').value = store.key;
+$('#saveKeyBtn').onclick = () => { store.key = $('#keyInput').value.trim(); $('#saveKeyBtn').textContent = 'Saved'; setTimeout(() => $('#saveKeyBtn').textContent = 'Save key', 1500); };
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('[data-panel]').forEach(p => p.style.display = p.dataset.panel === b.dataset.tab ? 'flex' : 'none');
+});
+
+renderQueue();
+</script>
+<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
