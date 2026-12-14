@@ -76,7 +76,7 @@
 
     <div data-panel="queue" class="list-panel" style="display:flex;flex-direction:column;gap:12px;flex:1;min-height:0">
       <div class="row">
-        <input id="urlInput" placeholder="Paste a YouTube link or video ID">
+        <input id="urlInput" placeholder="Paste a YouTube link or video ID" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
         <button id="addBtn">Add</button>
       </div>
       <div class="list" id="queueList"></div>
@@ -95,7 +95,7 @@
 
     <div data-panel="search" style="display:none;flex-direction:column;gap:12px;flex:1;min-height:0">
       <div class="row">
-        <input id="searchInput" placeholder="Search YouTube">
+        <input id="searchInput" placeholder="Search YouTube" autocomplete="off">
         <button id="searchBtn">Go</button>
       </div>
       <div class="hint" id="searchHint"></div>
@@ -382,7 +382,7 @@ async function search() {
   } catch (e) { hint.textContent = 'Search failed: ' + e.message; }
 }
 $('#searchBtn').onclick = search;
-$('#searchInput').onkeydown = e => e.key === 'Enter' && search();
+$('#searchInput').addEventListener('keydown', e => { if (e.key === 'Enter') search(); });
 
 /* ---------- misc UI ---------- */
 $('#addBtn').onclick = () => {
@@ -390,7 +390,7 @@ $('#addBtn').onclick = () => {
   if (!id) { $('#urlInput').value = ''; $('#urlInput').placeholder = 'Not a YouTube link, try again'; return; }
   $('#urlInput').value = ''; addVideo(id);
 };
-$('#urlInput').onkeydown = e => e.key === 'Enter' && $('#addBtn').click();
+$('#urlInput').addEventListener('keydown', e => { if (e.key === 'Enter') $('#addBtn').click(); });
 $('#clearBtn').onclick = () => { queue = []; idx = 0; save(); renderQueue(); if (ready) player.stopVideo(); };
 $('#keyInput').value = store.key;
 $('#saveKeyBtn').onclick = () => { store.key = $('#keyInput').value.trim(); $('#saveKeyBtn').textContent = 'Saved'; setTimeout(() => $('#saveKeyBtn').textContent = 'Save key', 1500); };
