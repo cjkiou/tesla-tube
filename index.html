@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CarTube</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f0f0f;
+    --panel: #1a1a1a;
+    --panel-2: #232323;
+    --border: #383838;
+    --text: #f5f5f5;
+    --muted: #b3b3b3;
+    --accent: #ff0033;
+    --accent-hover: #d9002b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    font-size: 18px;
+  }
+  button, input {
+    min-height: 56px;
+    font-size: 18px;
+    font-family: inherit;
+  }
+  button {
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 18px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:active { background: #333; }
+  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  button.primary:active { background: var(--accent-hover); }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  input {
+    background: #121212;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    min-width: 0;
+  }
+  input:focus, button:focus-visible { outline: 3px solid #4da3ff; outline-offset: 2px; }
+
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 420px;
+    gap: 16px;
+    align-items: start;
+    min-height: 100vh;
+    padding: 16px;
+  }
+
+  /* Left column: header, video, controls */
+  .stage { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  header.topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    min-height: 56px;
+  }
+  header.topbar h1 { font-size: 32px; margin: 0; letter-spacing: 0.5px; }
+  header.topbar h1 .tube { color: var(--accent); }
+
+  .video-area {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #000;
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .video-area #player,
+  .video-area iframe { width: 100%; height: 100%; display: block; border: 0; }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+  }
+  .controls button { min-width: 72px; font-size: 22px; }
+  .current-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 56px;
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Right column: tabs */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-height: calc(100vh - 32px);
+  }
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid var(--border);
+    flex: 0 0 auto;
+  }
+  .tab {
+    min-height: 56px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 17px;
+    padding: 8px 4px;
+  }
+  .tab.active { background: var(--panel-2); color: var(--text); font-weight: 700; box-shadow: inset 0 -4px 0 var(--accent); }
+  .tab-panel { display: none; padding: 14px; overflow-y: auto; }
+  .tab-panel.active { display: block; }
+
+  .add-row { display: flex; gap: 10px; }
+  .add-row input { flex: 1 1 auto; }
+  .add-row button { flex: 0 0 auto; }
+  .hint, .note, .status { color: var(--muted); font-size: 15px; line-height: 1.45; }
+  .status { min-height: 22px; margin: 10px 0 4px; }
+  .status.error { color: #ff8a8a; }
+
+  .row-list { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+  .row-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px;
+    min-height: 56px;
+  }
+  .row-item.playing { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+  .row-item img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; background: #000; }
+  .row-item .row-title { flex: 1 1 auto; min-width: 0; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; }
+  .row-item .row-meta { color: var(--muted); font-size: 14px; }
+  .row-item button { flex: 0 0 auto; min-width: 64px; }
+
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .stack .row-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .stack .row-actions button { flex: 1 1 auto; }
+
+  label.field { display: block; font-weight: 600; margin: 14px 0 6px; }
+  label.field input { display: block; width: 100%; margin-top: 6px; }
+  .field-note { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 6px 0 0; }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    .panel { width: 100%; max-height: none; }
+    header.topbar h1 { font-size: 26px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Left: header, video, controls -->
+  <main class="stage">
+    <header class="topbar">
+      <h1>Car<span class="tube">Tube</span></h1>
+    </header>
+
+    <section class="video-area" aria-label="Video player">
+      <div id="player"></div>
+    </section>
+
+    <div class="controls">
+      <button id="prevBtn" type="button" aria-label="Previous">&#9198;</button>
+      <button id="playPauseBtn" type="button" aria-label="Play or pause">&#9654;</button>
+      <button id="nextBtn" type="button" aria-label="Next">&#9197;</button>
+      <div id="currentTitle" class="current-title" title="">Nothing playing</div>
+    </div>
+  </main>
+
+  <!-- Right: tabs -->
+  <aside class="panel">
+    <nav class="tabs" role="tablist" aria-label="CarTube panels">
+      <button class="tab active" type="button" role="tab" data-tab="queue" aria-selected="true">Queue</button>
+      <button class="tab" type="button" role="tab" data-tab="lists" aria-selected="false">My lists</button>
+      <button class="tab" type="button" role="tab" data-tab="search" aria-selected="false">Search</button>
+      <button class="tab" type="button" role="tab" data-tab="settings" aria-selected="false">Settings</button>
+    </nav>
+
+    <!-- Queue -->
+    <section id="tab-queue" class="tab-panel active" role="tabpanel">
+      <div class="add-row">
+        <input id="queueInput" name="queueInput" type="text" placeholder="Paste a YouTube link or video ID"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button id="addBtn" class="primary" type="button">Add</button>
+      </div>
+      <p class="hint">Paste a bare 11-character video ID, or a watch, youtu.be, Shorts, embed or live link, then tap Add.</p>
+      <p id="queueStatus" class="status" aria-live="polite"></p>
+      <p id="pushStatus" class="hint">Push: off — set a topic in Settings to receive links sent from your phone, or open a CarTube link with ?v=VIDEO_ID.</p>
+      <p id="queueEmpty" class="hint">Queue is empty. Add a video above, search, or play a playlist from My lists.</p>
+      <ol id="queueList" class="row-list"></ol>
+      <button id="clearQueueBtn" type="button">Clear queue</button>
+    </section>
+
+    <!-- My lists -->
+    <section id="tab-lists" class="tab-panel" role="tabpanel">
+      <div id="signedOut" class="stack">
+        <p>Sign in with Google to use your Liked videos and your own playlists. CarTube only requests the read-only YouTube scope.</p>
+        <button id="signInBtn" class="primary" type="button">Sign in with Google</button>
+      </div>
+      <div id="signedIn" class="stack" hidden>
+        <div class="row-actions">
+          <button id="refreshListsBtn" type="button">Refresh lists</button>
+          <button id="signOutBtn" type="button">Sign out</button>
+        </div>
+        <p id="listsStatus" class="status" aria-live="polite"></p>
+        <ul id="playlistList" class="row-list"></ul>
+      </div>
+      <p class="note">Watch Later can&rsquo;t be read: the YouTube Data API hasn&rsquo;t allowed it since 2016, so it can&rsquo;t be listed here. Liked videos and your own playlists do work.</p>
+    </section>
+
+    <!-- Search -->
+    <section id="tab-search" class="tab-panel" role="tabpanel">
+      <div class="add-row">
+        <input id="searchInput" name="searchInput" type="text" placeholder="Search YouTube"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button id="searchBtn" class="primary" type="button">Search</button>
+      </div>
+      <p id="searchStatus" class="status" aria-live="polite"></p>
+      <ul id="searchResults" class="row-list"></ul>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="tab-panel" role="tabpanel">
+      <label class="field" for="clientIdInput">OAuth client ID
+        <input id="clientIdInput" name="clientIdInput" type="text" placeholder="xxxxxxxx.apps.googleusercontent.com"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <p class="field-note">Web application client ID from Google Cloud Console (see README). Saved in this browser only.</p>
+      <button id="saveClientIdBtn" type="button">Save client ID</button>
+      <p class="field-note">Redirect URI CarTube sends — it must match exactly, including the trailing slash, an Authorized redirect URI on that Web application client, or Google returns “Error 400: redirect_uri_mismatch”: <code id="redirectUriDisplay"></code></p>
+
+      <label class="field" for="apiKeyInput">YouTube Data API key
+        <input id="apiKeyInput" name="apiKeyInput" type="text" placeholder="AIza…"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <p class="field-note">Used for Search when you are not signed in. Signed-in search uses your Google token instead. Saved in this browser only.</p>
+      <button id="saveApiKeyBtn" type="button">Save API key</button>
+
+      <label class="field" for="pushTopicInput">Push topic (ntfy.sh)
+        <input id="pushTopicInput" name="pushTopicInput" type="text" placeholder="cartube-xxxxxxxxxxxxxxxx"
+               autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <p class="field-note">Send a YouTube link to ntfy.sh/&lt;topic&gt; from your phone (ntfy app, an iOS Shortcut, or curl) and CarTube adds and plays it while this page is open. Anyone who knows the topic can do the same, so use a random one — tap Generate, then copy it into your phone app.</p>
+      <div class="row-actions" style="display:flex;gap:10px;flex-wrap:wrap;">
+        <button id="savePushTopicBtn" type="button">Save push topic</button>
+        <button id="generatePushTopicBtn" type="button">Generate topic</button>
+      </div>
+
+      <p id="settingsStatus" class="status" aria-live="polite"></p>
+      <div class="stack">
+        <button id="settingsSignOutBtn" type="button">Sign out</button>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var QUEUE_KEY = 'cartube.queue';
+  var INDEX_KEY = 'cartube.currentIndex';
+  var CLIENT_ID_KEY = 'cartube.oauthClientId';
+  var DEFAULT_CLIENT_ID = '763756882978-8dogus7s0pndm5fblarfm68fsb65l2l9.apps.googleusercontent.com';
+  var API_KEY_KEY = 'cartube.apiKey';
+  var TOKEN_KEY = 'cartube.accessToken';
+  var TOKEN_EXPIRY_KEY = 'cartube.tokenExpiry';
+  var STATE_KEY = 'cartube.oauth.state';
+  var PUSH_TOPIC_KEY = 'cartube.pushTopic';
+  var PUSH_BASE_URL = 'https://ntfy.sh';
+  var OAUTH_SCOPE = 'https://www.googleapis.com/auth/youtube.readonly';
+  var AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+  var REVOKE_URL = 'https://oauth2.googleapis.com/revoke';
+
+  var queue = [];
+  var currentIndex = -1;
+  var player = null;
+  var playerReady = false;
+  var pendingVideoId = null;
+  var pushPollTimer = null;
+  var pushPollInFlight = false;
+  var pushSeenIds = {};
+  var pushSince = 0;
+
+  function $(id) { return document.getElementById(id); }
+  var queueInput = $('queueInput');
+  var searchInput = $('searchInput');
+  var queueList = $('queueList');
+  var queueEmpty = $('queueEmpty');
+  var queueStatus = $('queueStatus');
+  var currentTitleEl = $('currentTitle');
+  var playPauseBtn = $('playPauseBtn');
+
+  function setStatus(el, msg, isError) {
+    el.textContent = msg || '';
+    el.classList.toggle('error', !!isError);
+  }
+
+  function decodeHtmlEntities(text) {
+    if (!text) return '';
+    var textarea = document.createElement('textarea');
+    textarea.innerHTML = String(text);
+    return textarea.value;
+  }
+
+  /* ---------- Video ID extraction ---------- */
+  function extractVideoId(input) {
+    if (!input) return null;
+    var text = String(input).trim();
+    if (!text) return null;
+    if (/^[A-Za-z0-9_-]{11}$/.test(text)) return text;
+    var candidate = text;
+    if (!/^https?:\/\//i.test(candidate)) candidate = 'https://' + candidate;
+    try {
+      var url = new URL(candidate);
+      var host = url.hostname.replace(/^www\./, '').replace(/^m\./, '');
+      var parts = url.pathname.split('/').filter(Boolean);
+      var id = null;
+      if (host === 'youtu.be' && parts.length >= 1) {
+        id = parts[0];
+      } else if (url.pathname === '/watch') {
+        id = url.searchParams.get('v');
+      } else if (parts[0] === 'shorts' || parts[0] === 'embed' || parts[0] === 'live') {
+        id = parts[1] || null;
+      }
+      if (id && /^[A-Za-z0-9_-]{11}$/.test(id)) return id;
+    } catch (e) { /* fall through to regex search */ }
+    var m = text.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : null;
+  }
+
+  function thumbnailUrl(id) {
+    return 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg';
+  }
+
+  function fetchTitle(id) {
+    var oembedUrl = 'https://www.youtube.com/oembed?url=' +
+      encodeURIComponent('https://www.youtube.com/watch?v=' + id) + '&format=json';
+    return fetch(oembedUrl)
+      .then(function (res) { if (!res.ok) throw new Error('oEmbed failed'); return res.json(); })
+      .then(function (data) { return data && data.title ? String(data.title) : id; })
+      .catch(function () { return id; });
+  }
+
+  /* ---------- Persistence ---------- */
+  function saveState() {
+    try {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+      localStorage.setItem(INDEX_KEY, String(currentIndex));
+    } catch (e) { /* storage unavailable */ }
+  }
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(QUEUE_KEY);
+      var parsed = raw ? JSON.parse(raw) : [];
+      queue = Array.isArray(parsed) ? parsed.filter(function (v) { return v && typeof v.id === 'string'; })
+                                     .map(function (v) { return { id: v.id, title: String(v.title || v.id) }; }) : [];
+      var idx = parseInt(localStorage.getItem(INDEX_KEY) || '-1', 10);
+      currentIndex = (isNaN(idx) || queue.length === 0) ? (queue.length ? 0 : -1) : Math.min(Math.max(idx, 0), queue.length - 1);
+      if (queue.length === 0) currentIndex = -1;
+    } catch (e) { queue = []; currentIndex = -1; }
+  }
+
+  /* ---------- Rendering ---------- */
+  function updateCurrentTitle() {
+    var item = currentIndex >= 0 ? queue[currentIndex] : null;
+    var text = item ? (item.title || item.id) : 'Nothing playing';
+    currentTitleEl.textContent = text;
+    currentTitleEl.title = text;
+  }
+
+  function renderQueue() {
+    queueList.innerHTML = '';
+    queueEmpty.style.display = queue.length ? 'none' : '';
+    queue.forEach(function (item, idx) {
+      var li = document.createElement('li');
+      li.className = 'row-item' + (idx === currentIndex ? ' playing' : '');
+      li.setAttribute('data-video-id', item.id);
+
+      var img = document.createElement('img');
+      img.src = thumbnailUrl(item.id);
+      img.alt = '';
+      img.loading = 'lazy';
+      li.appendChild(img);
+
+      var title = document.createElement('span');
+      title.className = 'row-title';
+      title.textContent = item.title || item.id;
+      li.appendChild(title);
+
+      var playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.textContent = 'Play';
+      playBtn.setAttribute('aria-label', 'Play ' + (item.title || item.id));
+      playBtn.addEventListener('click', function () { playAt(idx); });
+      li.appendChild(playBtn);
+
+      var removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.textContent = 'Remove';
+      removeBtn.setAttribute('aria-label', 'Remove ' + (item.title || item.id));
+      removeBtn.addEventListener('click', function () { removeAt(idx); });
+      li.appendChild(removeBtn);
+
+      queueList.appendChild(li);
+    });
+    updateCurrentTitle();
+  }
+
+  function removeAt(idx) {
+    queue.splice(idx, 1);
+    if (idx < currentIndex) currentIndex -= 1;
+    if (currentIndex >= queue.length) currentIndex = queue.length - 1;
+    saveState();
+    renderQueue();
+  }
+
+  function addVideoToQueue(id, title) {
+    queue.push({ id: id, title: title || id });
+    if (currentIndex < 0) currentIndex = 0;
+    saveState();
+    renderQueue();
+  }
+
+  function addFromInput() {
+    var id = extractVideoId(queueInput.value);
+    if (!id) {
+      setStatus(queueStatus, 'That does not look like a video ID or YouTube link.', true);
+      queueInput.focus();
+      return Promise.resolve(false);
+    }
+    setStatus(queueStatus, 'Adding…');
+    return fetchTitle(id).then(function (title) {
+      addVideoToQueue(id, title);
+      queueInput.value = '';
+      setStatus(queueStatus, '');
+      return true;
+    });
+  }
+
+  /* ---------- Playback (official IFrame API only) ---------- */
+  function playAt(idx) {
+    if (idx < 0 || idx >= queue.length) return;
+    currentIndex = idx;
+    saveState();
+    renderQueue();
+    var id = queue[idx].id;
+    if (playerReady && player && typeof player.loadVideoById === 'function') {
+      player.loadVideoById(id);
+    } else {
+      pendingVideoId = id;
+    }
+    updatePlayPauseIcon();
+  }
+
+  function playNext() {
+    if (currentIndex + 1 < queue.length) playAt(currentIndex + 1);
+    else updatePlayPauseIcon();
+  }
+
+  function playPrevious() {
+    if (currentIndex > 0) playAt(currentIndex - 1);
+  }
+
+  function updatePlayPauseIcon() {
+    var playing = false;
+    try {
+      if (playerReady && player && typeof player.getPlayerState === 'function') {
+        playing = player.getPlayerState() === 1; // YT.PlayerState.PLAYING
+      }
+    } catch (e) { /* player not ready */ }
+    playPauseBtn.innerHTML = playing ? '&#10073;&#10073;' : '&#9654;';
+    playPauseBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+  }
+
+  function togglePlayPause() {
+    if (!playerReady || !player) {
+      if (queue.length) playAt(currentIndex < 0 ? 0 : currentIndex);
+      return;
+    }
+    var state = (typeof player.getPlayerState === 'function') ? player.getPlayerState() : -1;
+    if (state === 1) {
+      player.pauseVideo();
+    } else {
+      if (state === 0 && currentIndex >= 0 && queue[currentIndex]) {
+        /* ended state: replay current */
+        player.loadVideoById(queue[currentIndex].id);
+      } else {
+        player.playVideo();
+      }
+    }
+    setTimeout(updatePlayPauseIcon, 150);
+  }
+
+  window.onYouTubeIframeAPIReady = function () {
+    /* playsinline=1 and rel=0, per spec. The player stays fully visible at
+       all times; it is never hidden or shrunk for audio-only playback. */
+    player = new YT.Player('player', {
+      height: '100%',
+      width: '100%',
+      playerVars: { playsinline: 1, rel: 0 },
+      events: {
+        onReady: function () {
+          playerReady = true;
+          if (pendingVideoId) {
+            player.loadVideoById(pendingVideoId);
+            pendingVideoId = null;
+          } else if (currentIndex >= 0 && queue[currentIndex]) {
+            player.cueVideoById(queue[currentIndex].id);
+          }
+          updatePlayPauseIcon();
+        },
+        onStateChange: function (event) {
+          if (event.data === YT.PlayerState.ENDED) playNext();
+          updatePlayPauseIcon();
+        }
+      }
+    });
+  };
+  (function loadYouTubeApi() {
+    var tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    var first = document.getElementsByTagName('script')[0];
+    first.parentNode.insertBefore(tag, first);
+  })();
+
+  /* ---------- Tabs ---------- */
+  function switchTab(name) {
+    document.querySelectorAll('.tab').forEach(function (btn) {
+      var active = btn.getAttribute('data-tab') === name;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (panel) {
+      panel.classList.toggle('active', panel.id === 'tab-' + name);
+    });
+  }
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+  });
+
+  /* ---------- OAuth token helpers ---------- */
+  function getAccessToken() {
+    var token = null;
+    try { token = localStorage.getItem(TOKEN_KEY); } catch (e) {}
+    if (!token) return null;
+    var expiry = parseInt(localStorage.getItem(TOKEN_EXPIRY_KEY) || '0', 10);
+    if (expiry && Date.now() >= expiry) {
+      clearToken();
+      return null;
+    }
+    return token;
+  }
+  function clearToken() {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      localStorage.removeItem(TOKEN_EXPIRY_KEY);
+      sessionStorage.removeItem(STATE_KEY);
+    } catch (e) {}
+  }
+  function signedIn() { return !!getAccessToken(); }
+
+  function updateAuthUI() {
+    var inNow = signedIn();
+    $('signedOut').hidden = inNow;
+    $('signedIn').hidden = !inNow;
+    $('settingsSignOutBtn').disabled = !inNow;
+  }
+
+  function generateState() {
+    var bytes = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.prototype.map.call(bytes, function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  }
+
+  function getClientId() {
+    var fromInput = $('clientIdInput').value.trim();
+    if (fromInput) return fromInput;
+    try { return localStorage.getItem(CLIENT_ID_KEY) || DEFAULT_CLIENT_ID; } catch (e) { return DEFAULT_CLIENT_ID; }
+  }
+  function getApiKey() {
+    var fromInput = $('apiKeyInput').value.trim();
+    if (fromInput) return fromInput;
+    try { return localStorage.getItem(API_KEY_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  /* Google compares redirect_uri byte-for-byte with the client's registered
+     list (Error 400: redirect_uri_mismatch). Always send ONE canonical form:
+     origin + directory path with a trailing slash, never ".../index.html" —
+     whether the page was opened at /tesla-tube/, /tesla-tube/index.html or
+     /index.html in local testing. On GitHub Pages this is exactly
+     https://cjkiou.github.io/tesla-tube/ */
+  function getRedirectUri() {
+    var path = window.location.pathname || '/';
+    if (path.slice(-10) === 'index.html') path = path.slice(0, -10);
+    if (path.charAt(path.length - 1) !== '/') path += '/';
+    return window.location.origin + path;
+  }
+
+  function signIn() {
+    var clientId = getClientId();
+    if (!clientId) {
+      switchTab('settings');
+      setStatus($('settingsStatus'), 'Enter your OAuth client ID first (see README), then save it.', true);
+      $('clientIdInput').focus();
+      return;
+    }
+    var state = generateState();
+    try { sessionStorage.setItem(STATE_KEY, state); } catch (e) {}
+    var params = new URLSearchParams();
+    params.set('client_id', clientId);
+    params.set('redirect_uri', getRedirectUri());
+    params.set('response_type', 'token');
+    params.set('scope', OAUTH_SCOPE);
+    params.set('state', state);
+    params.set('include_granted_scopes', 'true');
+    /* Full-page redirect (not a popup): car browsers handle popups badly. */
+    window.location.href = AUTH_URL + '?' + params.toString();
+  }
+
+  function handleOAuthRedirect() {
+    var hash = window.location.hash || '';
+    if (hash.indexOf('access_token') === -1 && hash.indexOf('error') === -1) return;
+    var params = new URLSearchParams(hash.slice(1));
+    var token = params.get('access_token');
+    var state = params.get('state');
+    var error = params.get('error');
+    var savedState = null;
+    try { savedState = sessionStorage.getItem(STATE_KEY); } catch (e) {}
+    try { sessionStorage.removeItem(STATE_KEY); } catch (e) {}
+
+    if (token && savedState && state && state === savedState) {
+      var expiresIn = parseInt(params.get('expires_in') || '3600', 10) || 3600;
+      try {
+        localStorage.setItem(TOKEN_KEY, token);
+        localStorage.setItem(TOKEN_EXPIRY_KEY, String(Date.now() + expiresIn * 1000));
+      } catch (e) {}
+    } else if (error) {
+      setStatus($('listsStatus'), 'Sign-in was cancelled or failed: ' + error, true);
+    } else if (token) {
+      setStatus($('listsStatus'), 'Sign-in failed: state mismatch. Please try signing in again.', true);
+    }
+    /* Strip the token (and state) from the URL. */
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+    switchTab('lists');
+  }
+
+  function signOut() {
+    var token = getAccessToken();
+    function finish() {
+      clearToken();
+      $('playlistList').innerHTML = '';
+      updateAuthUI();
+      setStatus($('listsStatus'), 'Signed out.');
+    }
+    if (!token) { finish(); return Promise.resolve(); }
+    /* Revoke the token, then clear it locally regardless of the outcome. */
+    return fetch(REVOKE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: token }).toString()
+    }).then(finish, finish);
+  }
+
+  /* Authenticated fetch: a 401 means the token is dead — sign the user out. */
+  function apiFetch(url, options) {
+    options = options || {};
+    var headers = Object.assign({}, options.headers || {});
+    var token = getAccessToken();
+    if (token) headers['Authorization'] = 'Bearer ' + token;
+    options.headers = headers;
+    return fetch(url, options).then(function (res) {
+      if (res.status === 401) {
+        signOut();
+        throw new Error('Signed out (401). Please sign in again.');
+      }
+      return res;
+    });
+  }
+
+  /* ---------- My lists ---------- */
+  function fetchAllPlaylists() {
+    var all = [];
+    var pageToken = '';
+    function nextPage() {
+      var url = new URL('https://www.googleapis.com/youtube/v3/playlists');
+      url.searchParams.set('part', 'snippet,contentDetails');
+      url.searchParams.set('mine', 'true');
+      url.searchParams.set('maxResults', '50');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      return apiFetch(url.toString()).then(function (res) {
+        if (!res.ok) throw new Error('Playlists request failed (' + res.status + ')');
+        return res.json();
+      }).then(function (data) {
+        (data.items || []).forEach(function (item) {
+          all.push({
+            id: item.id,
+            title: decodeHtmlEntities(item.snippet && item.snippet.title || item.id),
+            count: (item.contentDetails && item.contentDetails.itemCount) || 0,
+            thumb: item.snippet && item.snippet.thumbnails && item.snippet.thumbnails.default &&
+                   item.snippet.thumbnails.default.url ? item.snippet.thumbnails.default.url : null
+          });
+        });
+        if (data.nextPageToken) { pageToken = data.nextPageToken; return nextPage(); }
+        return all;
+      });
+    }
+    return nextPage();
+  }
+
+  function importPlaylist(playlistId, mode) {
+    var statusEl = $('listsStatus');
+    setStatus(statusEl, 'Importing playlist…');
+    var items = [];
+    var pageToken = '';
+    function nextPage() {
+      if (items.length >= 500) return Promise.resolve(items);
+      var url = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+      url.searchParams.set('part', 'snippet');
+      url.searchParams.set('playlistId', playlistId);
+      url.searchParams.set('maxResults', '50');
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      return apiFetch(url.toString()).then(function (res) {
+        if (!res.ok) throw new Error('Playlist items request failed (' + res.status + ')');
+        return res.json();
+      }).then(function (data) {
+        (data.items || []).forEach(function (item) {
+          if (items.length >= 500) return;
+          var snippet = item.snippet || {};
+          var videoId = snippet.resourceId && snippet.resourceId.videoId;
+          var title = snippet.title || '';
+          if (!videoId) return;
+          if (title === 'Private video' || title === 'Deleted video') return;
+          items.push({ id: videoId, title: decodeHtmlEntities(title) || videoId });
+        });
+        if (data.nextPageToken && items.length < 500) {
+          pageToken = data.nextPageToken;
+          return nextPage();
+        }
+        return items;
+      });
+    }
+    return nextPage().then(function (videos) {
+      if (mode === 'replace') {
+        queue = videos.slice();
+        currentIndex = queue.length ? 0 : -1;
+        saveState();
+        renderQueue();
+        if (queue.length) {
+          switchTab('queue');
+          playAt(0);
+        }
+        setStatus(statusEl, queue.length ? ('Playing ' + queue.length + ' videos.') : 'That playlist has no playable videos.');
+      } else {
+        var wasEmpty = queue.length === 0;
+        queue = queue.concat(videos);
+        if (wasEmpty && queue.length) currentIndex = 0;
+        saveState();
+        renderQueue();
+        setStatus(statusEl, 'Added ' + videos.length + ' videos to the queue.');
+      }
+      return videos;
+    }).catch(function (err) {
+      if (signedIn()) setStatus(statusEl, err.message || 'Could not import that playlist.', true);
+    });
+  }
+
+  function playlistRow(title, thumbUrl, metaText, playlistId) {
+    var li = document.createElement('li');
+    li.className = 'row-item';
+    li.setAttribute('data-playlist-id', playlistId);
+    if (thumbUrl) {
+      var img = document.createElement('img');
+      img.src = thumbUrl;
+      img.alt = '';
+      img.loading = 'lazy';
+      li.appendChild(img);
+    }
+    var span = document.createElement('span');
+    span.className = 'row-title';
+    span.textContent = title;
+    if (metaText) {
+      var meta = document.createElement('span');
+      meta.className = 'row-meta';
+      meta.textContent = ' ' + metaText;
+      span.appendChild(document.createElement('br'));
+      span.appendChild(meta);
+    }
+    li.appendChild(span);
+
+    var playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.textContent = 'Play';
+    playBtn.setAttribute('aria-label', 'Play ' + title);
+    playBtn.addEventListener('click', function () { importPlaylist(playlistId, 'replace'); });
+    li.appendChild(playBtn);
+
+    var addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.textContent = '+ Add';
+    addBtn.setAttribute('aria-label', 'Add ' + title + ' to queue');
+    addBtn.addEventListener('click', function () { importPlaylist(playlistId, 'append'); });
+    li.appendChild(addBtn);
+    return li;
+  }
+
+  function loadLists() {
+    if (!signedIn()) { updateAuthUI(); return Promise.resolve(); }
+    var statusEl = $('listsStatus');
+    setStatus(statusEl, 'Loading your lists…');
+    var url = new URL('https://www.googleapis.com/youtube/v3/channels');
+    url.searchParams.set('part', 'contentDetails');
+    url.searchParams.set('mine', 'true');
+    var likesId = null;
+    return apiFetch(url.toString())
+      .then(function (res) {
+        if (!res.ok) throw new Error('Channels request failed (' + res.status + ')');
+        return res.json();
+      })
+      .then(function (data) {
+        var channel = data.items && data.items[0];
+        likesId = channel && channel.contentDetails && channel.contentDetails.relatedPlaylists &&
+                  channel.contentDetails.relatedPlaylists.likes;
+        return fetchAllPlaylists();
+      })
+      .then(function (playlists) {
+        var list = $('playlistList');
+        list.innerHTML = '';
+        if (likesId) {
+          list.appendChild(playlistRow('Liked videos', null, '', likesId));
+        }
+        playlists.forEach(function (pl) {
+          list.appendChild(playlistRow(pl.title, pl.thumb, pl.count ? (pl.count + ' videos') : '', pl.id));
+        });
+        if (!likesId && !playlists.length) {
+          setStatus(statusEl, 'No playlists found on this account.');
+        } else {
+          setStatus(statusEl, playlists.length + ' playlist(s) loaded.');
+        }
+      })
+      .catch(function (err) {
+        if (signedIn()) setStatus(statusEl, err.message || 'Could not load your lists.', true);
+      });
+  }
+
+  /* ---------- Search ---------- */
+  function doSearch() {
+    var q = searchInput.value.trim();
+    var resultsEl = $('searchResults');
+    resultsEl.innerHTML = '';
+    if (!q) { setStatus($('searchStatus'), 'Type something to search.', true); return Promise.resolve(); }
+    var token = getAccessToken();
+    var apiKey = getApiKey();
+    if (!token && !apiKey) {
+      setStatus($('searchStatus'), 'Add a YouTube Data API key in Settings, or sign in on the My lists tab.', true);
+      return Promise.resolve();
+    }
+    setStatus($('searchStatus'), 'Searching…');
+    var url = new URL('https://www.googleapis.com/youtube/v3/search');
+    url.searchParams.set('part', 'snippet');
+    url.searchParams.set('q', q);
+    url.searchParams.set('type', 'video');
+    url.searchParams.set('videoEmbeddable', 'true');
+    url.searchParams.set('maxResults', '20');
+    if (!token) url.searchParams.set('key', apiKey);
+    var request = token
+      ? apiFetch(url.toString())
+      : fetch(url.toString()).then(function (res) {
+          if (res.status === 401) { signOut(); throw new Error('Signed out (401). Please sign in again.'); }
+          return res;
+        });
+    return request.then(function (res) {
+      if (!res.ok) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          var msg = data && data.error && data.error.message ? data.error.message : ('Search failed (' + res.status + ')');
+          throw new Error(msg);
+        });
+      }
+      return res.json();
+    }).then(function (data) {
+      var items = data.items || [];
+      if (!items.length) setStatus($('searchStatus'), 'No results. Try different words.');
+      else setStatus($('searchStatus'), items.length + ' result(s).');
+      items.forEach(function (item) {
+        var videoId = item.id && item.id.videoId;
+        if (!videoId) return;
+        var title = decodeHtmlEntities(item.snippet && item.snippet.title || videoId);
+        var thumb = item.snippet && item.snippet.thumbnails &&
+          ((item.snippet.thumbnails.medium && item.snippet.thumbnails.medium.url) ||
+           (item.snippet.thumbnails.default && item.snippet.thumbnails.default.url)) || thumbnailUrl(videoId);
+        var li = document.createElement('li');
+        li.className = 'row-item';
+        li.setAttribute('data-video-id', videoId);
+        var img = document.createElement('img');
+        img.src = thumb;
+        img.alt = '';
+        img.loading = 'lazy';
+        li.appendChild(img);
+        var span = document.createElement('span');
+        span.className = 'row-title';
+        span.textContent = title;
+        li.appendChild(span);
+        var addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.textContent = '+ Add';
+        addBtn.setAttribute('aria-label', 'Add ' + title + ' to queue');
+        addBtn.addEventListener('click', function () {
+          addVideoToQueue(videoId, title);
+          setStatus(queueStatus, 'Added: ' + title);
+        });
+        li.appendChild(addBtn);
+        resultsEl.appendChild(li);
+      });
+    }).catch(function (err) {
+      setStatus($('searchStatus'), err.message || 'Search failed.', true);
+    });
+  }
+
+  /* ---------- Settings ---------- */
+  function saveClientId() {
+    var val = $('clientIdInput').value.trim();
+    try { localStorage.setItem(CLIENT_ID_KEY, val); } catch (e) {}
+    setStatus($('settingsStatus'), val ? 'Client ID saved.' : 'Client ID cleared.');
+  }
+  function saveApiKey() {
+    var val = $('apiKeyInput').value.trim();
+    try { localStorage.setItem(API_KEY_KEY, val); } catch (e) {}
+    setStatus($('settingsStatus'), val ? 'API key saved.' : 'API key cleared.');
+  }
+
+  /* ---------- Push a link from your phone ---------- */
+  /* Two routes in: (1) opening a CarTube link carrying ?v=VIDEO_ID (or ?url=…),
+     e.g. a link you sent yourself via a messaging app and tap in the Tesla
+     browser; (2) a message posted to your ntfy.sh topic, polled while this
+     page is open. Both end up in receiveLink(): add to queue and play. */
+  function receiveLink(text) {
+    var id = extractVideoId(text);
+    if (!id) return null;
+    return fetchTitle(id).then(function (title) {
+      addVideoToQueue(id, title);
+      playAt(queue.length - 1);
+      switchTab('queue');
+      setStatus(queueStatus, 'Received from your phone: ' + title);
+      return title;
+    });
+  }
+
+  function handleLinkParam() {
+    var raw = null;
+    try {
+      var params = new URLSearchParams(window.location.search);
+      raw = params.get('v') || params.get('url') || params.get('add') || params.get('video');
+      if (!raw || !extractVideoId(raw)) return;
+      ['v', 'url', 'add', 'video'].forEach(function (k) { params.delete(k); });
+      var qs = params.toString();
+      history.replaceState(null, '', window.location.pathname + (qs ? '?' + qs : '') + window.location.hash);
+    } catch (e) { return; }
+    receiveLink(raw);
+  }
+
+  function getPushTopic() {
+    var el = $('pushTopicInput');
+    var fromInput = el ? el.value.trim() : '';
+    if (fromInput) return fromInput;
+    try { return localStorage.getItem(PUSH_TOPIC_KEY) || ''; } catch (e) { return ''; }
+  }
+
+  function updatePushStatus() {
+    var el = $('pushStatus');
+    if (!el) return;
+    var topic = getPushTopic();
+    el.textContent = topic
+      ? ('Push: listening on ' + PUSH_BASE_URL + '/' + topic + ' — send a YouTube link there from your phone.')
+      : 'Push: off — set a topic in Settings to receive links sent from your phone, or open a CarTube link with ?v=VIDEO_ID.';
+  }
+
+  function pollPushTopic() {
+    var topic = getPushTopic();
+    if (!topic || pushPollInFlight) return Promise.resolve();
+    pushPollInFlight = true;
+    var url = PUSH_BASE_URL + '/' + encodeURIComponent(topic) + '/json?since=' + pushSince;
+    return fetch(url)
+      .then(function (res) { if (!res.ok) throw new Error('push poll failed (' + res.status + ')'); return res.text(); })
+      .then(function (text) {
+        text.split('\n\n').forEach(function (block) {
+          var lines = block.split('\n');
+          var dataLine = lines.find(function (l) { return l.indexOf('data:') === 0; });
+          var eventLine = lines.find(function (l) { return l.indexOf('event:') === 0; });
+          var eventType = eventLine ? eventLine.slice(6).trim() : 'message';
+          if (eventType !== 'message' || !dataLine) return;
+          var data;
+          try { data = JSON.parse(dataLine.slice(5)); } catch (e) { return; }
+          if (data.id) {
+            if (pushSeenIds[data.id]) return;
+            pushSeenIds[data.id] = true;
+          }
+          if (typeof data.time === 'number' && data.time > pushSince) pushSince = data.time;
+          if (data.message) receiveLink(String(data.message));
+        });
+      })
+      .catch(function (err) { setStatus(queueStatus, err.message || 'Push poll failed.'); })
+      .then(function () { pushPollInFlight = false; });
+  }
+
+  function startPushPolling() {
+    if (pushPollTimer) { clearInterval(pushPollTimer); pushPollTimer = null; }
+    pushSeenIds = {};
+    pushSince = Math.floor(Date.now() / 1000);
+    updatePushStatus();
+    if (getPushTopic()) {
+      pollPushTopic();
+      pushPollTimer = setInterval(pollPushTopic, 10000);
+    }
+  }
+
+  function savePushTopic() {
+    var val = $('pushTopicInput').value.trim();
+    try { localStorage.setItem(PUSH_TOPIC_KEY, val); } catch (e) {}
+    startPushPolling();
+    setStatus($('settingsStatus'), val ? ('Push topic saved. Listening on ' + PUSH_BASE_URL + '/' + val) : 'Push topic cleared.');
+  }
+
+  function generatePushTopic() {
+    var topic = 'cartube-' + generateState().slice(0, 24);
+    $('pushTopicInput').value = topic;
+    savePushTopic();
+    $('pushTopicInput').select();
+  }
+
+  /* ---------- Wiring ---------- */
+  $('addBtn').addEventListener('click', addFromInput);
+  /* Enter handling only: never block other keys (Backspace, digits, etc.). */
+  queueInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromInput(); } });
+  searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } });
+  $('searchBtn').addEventListener('click', doSearch);
+  $('clearQueueBtn').addEventListener('click', function () {
+    queue = [];
+    currentIndex = -1;
+    saveState();
+    renderQueue();
+    setStatus(queueStatus, 'Queue cleared.');
+  });
+  $('prevBtn').addEventListener('click', playPrevious);
+  $('nextBtn').addEventListener('click', playNext);
+  playPauseBtn.addEventListener('click', togglePlayPause);
+
+  $('signInBtn').addEventListener('click', signIn);
+  $('signOutBtn').addEventListener('click', signOut);
+  $('settingsSignOutBtn').addEventListener('click', signOut);
+  $('refreshListsBtn').addEventListener('click', loadLists);
+  $('saveClientIdBtn').addEventListener('click', saveClientId);
+  $('saveApiKeyBtn').addEventListener('click', saveApiKey);
+  $('savePushTopicBtn').addEventListener('click', savePushTopic);
+  $('generatePushTopicBtn').addEventListener('click', generatePushTopic);
+  $('clientIdInput').addEventListener('change', saveClientId);
+  $('apiKeyInput').addEventListener('change', saveApiKey);
+  $('pushTopicInput').addEventListener('change', savePushTopic);
+  window.addEventListener('popstate', handleLinkParam);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) pollPushTopic(); });
+
+  /* ---------- Init ---------- */
+  loadState();
+  try {
+    $('clientIdInput').value = localStorage.getItem(CLIENT_ID_KEY) || DEFAULT_CLIENT_ID;
+    $('apiKeyInput').value = localStorage.getItem(API_KEY_KEY) || '';
+    $('pushTopicInput').value = localStorage.getItem(PUSH_TOPIC_KEY) || '';
+    $('redirectUriDisplay').textContent = getRedirectUri();
+  } catch (e) {}
+  renderQueue();
+  handleOAuthRedirect();
+  /* Also handle a same-document return (hash-only navigation). */
+  window.addEventListener('hashchange', function () {
+    handleOAuthRedirect();
+    updateAuthUI();
+    if (signedIn()) loadLists();
+  });
+  updateAuthUI();
+  if (signedIn()) loadLists();
+  /* A pushed link (?v=… / ?url=…) is added and played, then stripped. */
+  handleLinkParam();
+  startPushPolling();
+})();
+</script>
+</body>
+</html>
