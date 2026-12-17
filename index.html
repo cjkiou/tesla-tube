@@ -1009,18 +1009,19 @@
     var topic = getPushTopic();
     if (!topic || pushPollInFlight) return Promise.resolve();
     pushPollInFlight = true;
-    var url = PUSH_BASE_URL + '/' + encodeURIComponent(topic) + '/json?since=' + pushSince;
+    /* ntfy's /json endpoint returns NDJSON (one JSON object per line), not
+       SSE "data:" blocks. poll=1 makes it a one-shot request that closes, so
+       the 10-second interval actually keeps polling. */
+    var url = PUSH_BASE_URL + '/' + encodeURIComponent(topic) +
+      '/json?poll=1&since=' + pushSince;
     return fetch(url)
       .then(function (res) { if (!res.ok) throw new Error('push poll failed (' + res.status + ')'); return res.text(); })
       .then(function (text) {
-        text.split('\n\n').forEach(function (block) {
-          var lines = block.split('\n');
-          var dataLine = lines.find(function (l) { return l.indexOf('data:') === 0; });
-          var eventLine = lines.find(function (l) { return l.indexOf('event:') === 0; });
-          var eventType = eventLine ? eventLine.slice(6).trim() : 'message';
-          if (eventType !== 'message' || !dataLine) return;
+        text.split('\n').forEach(function (line) {
+          if (!line.trim()) return;
           var data;
-          try { data = JSON.parse(dataLine.slice(5)); } catch (e) { return; }
+          try { data = JSON.parse(line); } catch (e) { return; }
+          if (data.event !== 'message') return;
           if (data.id) {
             if (pushSeenIds[data.id]) return;
             pushSeenIds[data.id] = true;
